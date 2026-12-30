@@ -84,3 +84,7 @@ Signing is still temporary on CI unless a stable key is configured; a different 
 This build uses a separate package `org.levimc.zaphr6` because the prior build's signing key is unavailable. Data is not automatically copied from other app packages.
 
 In CMD, tap CMD Help or Copy prompt for supported manual commands. For MCP, tap Start MCP, copy the URL and token separately into a same-device MCP client (HTTP streamable, Bearer token), and approve each request in PETA. The foreground notification brings PETA back for approval and provides Stop. Android may stop the service; start it again if needed. Commands run as the app or configured Termux user, not root. Importing APKs still uses the file picker. This bridge does not expose every app feature.
+
+## Stable release signing
+
+CI requires `PETA_KEYSTORE_B64`, `PETA_KEYSTORE_PASSWORD`, `PETA_KEY_ALIAS` and `PETA_KEY_PASSWORD` in GitHub Actions secrets. Keep a secure, separate backup of the keystore and credentials; losing them prevents future in-place updates. Releases never fall back to debug signing. An already-installed build signed with a different key cannot be updated by this key: use an unoccupied package ID for the first stable build and restore exported chat archives. Chat backup does not include all app data.

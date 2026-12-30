@@ -50,10 +50,10 @@ android {
             isDebuggable = true
         }
         release {
-            // A stable key is needed for future in-place updates. Debug is only a local fallback;
-            // CI requires stable credentials before it produces a release.
+            // Never silently sign releases with a disposable debug key. If no release key is
+            // configured, local release output is unsigned and CI refuses to publish it.
             signingConfig = if (!System.getenv("PETA_KEYSTORE_PATH").isNullOrBlank())
-                signingConfigs.getByName("petaStable") else signingConfigs.getByName("debug")
+                signingConfigs.getByName("petaStable") else null
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
