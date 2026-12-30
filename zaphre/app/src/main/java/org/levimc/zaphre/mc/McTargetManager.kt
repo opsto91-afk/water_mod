@@ -180,7 +180,9 @@ object McTargetManager {
         if (all.isEmpty()) return null
         val savedId = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_SELECTED_TARGET, null)
-        return all.firstOrNull { it.id == savedId } ?: all.first()
+        // Never silently fall back to the installed (potentially newer) Minecraft.
+        // Import explicitly selects its snapshot; an unavailable selection must be reselected.
+        return all.firstOrNull { it.id == savedId }
     }
 
     fun setSelectedTarget(context: Context, id: String) {

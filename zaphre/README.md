@@ -70,3 +70,11 @@ When a saved checkpoint contains a tool that was running at interruption, the ne
 Files → Browse opens the selected document tree separately from the RE workspace. It supports browsing, creating and renaming entries, and bounded UTF-8 file editing/deletion with confirmation and recovery copies. The browser does not delete folders or edit binary files; changing the selected tree closes an open editor.
 
 The app can import an explicitly selected copy of v3's zaphre_ai_settings.xml into unconfigured provider slots, without overwriting existing provider settings. It cannot directly read another package's private storage or obtain this file itself. Such a copy contains credentials and should be kept private; retain v3 until a safe migration is confirmed.
+
+## PETA V93 New (side-by-side)
+
+This build uses application ID `org.levimc.zaphr5` and its own isolated workspace, alongside the previous `org.levimc.zaphr4` installation. Private chats, keys, models, and imported Minecraft targets stay in the old app and are not copied automatically. Export/import chats where available; do not remove the old app to install this one.
+
+In BG Run choose “Choose Minecraft APK / .SO” to import the exact arm64 Minecraft APK or split archive. The imported copy is selected automatically and is not silently replaced by installed Minecraft. If using a split build, include the arm64 split; importing does not ensure RTTI is present or compatibility with a particular Zaphkiel version.
+
+Signing is still temporary on CI unless a stable key is configured; a different package ID solves side-by-side installation, not future upgrades of this new package.

@@ -516,6 +516,10 @@ private fun SetupPane(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("1. Minecraft Target (1.21.80+ / 26.x / Beta)", color = ZaphText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("Choose your own Minecraft APK below. Import selects a saved copy; installed Minecraft is not selected automatically. Changing the installed game does not change an imported copy.", color = ZaphSubtext, fontSize = 12.sp)
+                    if (targets.isNotEmpty() && selected == null) {
+                        Text("Select a target below, or import the exact APK you want to analyze.", color = ZaphAmber, fontSize = 12.sp)
+                    }
                     if (targets.isEmpty()) {
                         Text(
                             "No installed Minecraft detected. Install official Minecraft Bedrock or import an APK / APKS / XAPK / libminecraftpe.so below.",
@@ -548,7 +552,7 @@ private fun SetupPane(
                         OutlinedButton(onClick = onPickMc, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.UploadFile, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Import APK / .SO", fontSize = 12.sp)
+                            Text("Choose Minecraft APK / .SO", fontSize = 12.sp)
                         }
                         if (selected != null) {
                             OutlinedButton(onClick = onReExtract) {
