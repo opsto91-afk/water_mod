@@ -78,3 +78,9 @@ This build uses application ID `org.levimc.zaphr5` and its own isolated workspac
 In BG Run choose “Choose Minecraft APK / .SO” to import the exact arm64 Minecraft APK or split archive. The imported copy is selected automatically and is not silently replaced by installed Minecraft. If using a split build, include the arm64 split; importing does not ensure RTTI is present or compatibility with a particular Zaphkiel version.
 
 Signing is still temporary on CI unless a stable key is configured; a different package ID solves side-by-side installation, not future upgrades of this new package.
+
+## PETA V93 CMD bridge
+
+This build uses a separate package `org.levimc.zaphr6` because the prior build's signing key is unavailable. Data is not automatically copied from other app packages.
+
+In CMD, tap CMD Help or Copy prompt for supported manual commands. For MCP, tap Start MCP, copy the URL and token separately into a same-device MCP client (HTTP streamable, Bearer token), and approve each request in PETA. The foreground notification brings PETA back for approval and provides Stop. Android may stop the service; start it again if needed. Commands run as the app or configured Termux user, not root. Importing APKs still uses the file picker. This bridge does not expose every app feature.

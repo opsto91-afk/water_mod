@@ -58,6 +58,8 @@
             </intent-filter>
         </activity>
 
+        <service android:name=".mcp.McpForegroundService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="false" />
+
         <service
             android:name=".ai.AgentForegroundService"
             android:exported="false"

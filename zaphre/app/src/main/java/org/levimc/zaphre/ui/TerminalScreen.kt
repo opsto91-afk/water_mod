@@ -3,6 +3,7 @@ package org.levimc.zaphre.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +99,8 @@ fun TerminalScreen(vm: MainViewModel) {
     val context = LocalContext.current
     val mcpRunning by org.levimc.zaphre.mcp.LocalMcp.running.collectAsState()
     var mcpMessage by remember { mutableStateOf("") }
+    val mcpError by org.levimc.zaphre.mcp.LocalMcp.error.collectAsState()
+    var showHelp by remember { mutableStateOf(false) }
 
     var cmdText by rememberSaveable { mutableStateOf("") }
     var showTermuxDialog by remember { mutableStateOf(false) }
@@ -107,6 +110,15 @@ fun TerminalScreen(vm: MainViewModel) {
         if (history.isNotEmpty()) {
             runCatching { listState.animateScrollToItem(history.lastIndex) }
         }
+    }
+
+    if (showHelp) {
+        AlertDialog(onDismissRequest = { showHelp = false }, title = { Text("CMD help for AI") },
+            text = { androidx.compose.foundation.text.selection.SelectionContainer {
+                Column(Modifier.height(380.dp).verticalScroll(rememberScrollState())) { Text(org.levimc.zaphre.mcp.CommandBridge.help(), fontSize = 12.sp) }
+            } },
+            confirmButton = { TextButton(onClick = { clipboard.setText(AnnotatedString(org.levimc.zaphre.mcp.CommandBridge.help())); showHelp = false }) { Text("Copy help for AI") } },
+            dismissButton = { TextButton(onClick = { showHelp = false }) { Text("Close") } })
     }
 
     if (showTermuxDialog) {
@@ -167,9 +179,9 @@ fun TerminalScreen(vm: MainViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("RE Terminal & Termux", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = ZaphText)
-                Text("Shared with AI agent (\$WORKSPACE, \$MC_LIB, \$HEADERS)", fontSize = 11.sp, color = ZaphSubtext)
+                Text("Workspace · shell · PETA tools", fontSize = 11.sp, color = ZaphSubtext, maxLines = 1)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
@@ -234,22 +246,27 @@ fun TerminalScreen(vm: MainViewModel) {
         HorizontalDivider(color = ZaphBorder.copy(alpha = 0.6f))
 
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = {
-                clipboard.setText(AnnotatedString("""You are helping me use PETA V93 on my Android phone. For each command, return exactly one block: <cmd>{"op":"shell","cmd":"ls -la"}</cmd>. I paste it into PETA CMD, review and run it, then paste the result back. Do not claim execution before seeing the result. Default is Android shell in PETA's workspace; Python and extra tools require a configured Termux bridge. Commands run with app or Termux permissions, not root. Use one command at a time and ask before destructive changes. Only op=shell is supported, not the other HostTest operations."""))
-            }) { Text("Copy prompt") }
+            TextButton(onClick = { showHelp = true }) { Text("CMD Help") }
+            TextButton(onClick = { clipboard.setText(AnnotatedString(org.levimc.zaphre.mcp.CommandBridge.help())) }) { Text("Copy prompt") }
             TextButton(enabled = history.isNotEmpty(), onClick = {
                 history.lastOrNull()?.let { clipboard.setText(AnnotatedString("Command:\n${it.command}\n\nResult:\n${it.output}")) }
-            }) { Text("Copy for AI") }
-            TextButton(onClick = {
-                runCatching { if (mcpRunning) org.levimc.zaphre.mcp.LocalMcp.stop() else org.levimc.zaphre.mcp.LocalMcp.start(context) }
-                    .onFailure { mcpMessage = "MCP start failed: ${it.message}" }
-            }) { Text(if (mcpRunning) "Stop MCP" else "Start MCP") }
-            if (mcpRunning) TextButton(onClick = {
-                clipboard.setText(AnnotatedString("${org.levimc.zaphre.mcp.LocalMcp.url}\nAuthorization: Bearer ${org.levimc.zaphre.mcp.LocalMcp.token}"))
-                mcpMessage = "URL and bearer token copied. Share only with your trusted local MCP client."
-            }) { Text("Copy MCP connection") }
+            }) { Text("Copy result") }
         }
-        if (mcpRunning) Text("MCP on: 127.0.0.1:8788/mcp · each command requires your approval · app must stay running", color = ZaphSubtext, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = {
+                runCatching {
+                    val intent = android.content.Intent(context, org.levimc.zaphre.mcp.McpForegroundService::class.java)
+                    if (mcpRunning) context.stopService(intent) else androidx.core.content.ContextCompat.startForegroundService(context, intent)
+                }.onFailure { mcpMessage = "MCP start failed: ${it.message}" }
+            }) { Text(if (mcpRunning) "Stop MCP" else "Start MCP") }
+            if (mcpRunning) {
+                TextButton(onClick = { clipboard.setText(AnnotatedString(org.levimc.zaphre.mcp.LocalMcp.url)); mcpMessage = "MCP URL copied" }) { Text("Copy URL") }
+                TextButton(onClick = { clipboard.setText(AnnotatedString(org.levimc.zaphre.mcp.LocalMcp.token)); mcpMessage = "Token copied. Paste only into your trusted MCP client." }) { Text("Copy token") }
+            }
+        }
+        if (mcpRunning) Text("MCP ON · 127.0.0.1:8788/mcp · approval required", color = ZaphGreen, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        else Text("MCP OFF · start here before connecting Host / RikkaHub", color = ZaphSubtext, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        if (mcpError.isNotEmpty()) Text(mcpError, color = ZaphRed, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
         if (mcpMessage.isNotEmpty()) Text(mcpMessage, color = ZaphSubtext, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
 
         // Terminal scrollback

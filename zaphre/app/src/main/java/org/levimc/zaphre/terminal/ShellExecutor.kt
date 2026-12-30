@@ -164,17 +164,16 @@ object ShellExecutor {
         if (useTermux) {
             val tRes = runViaTermuxBridge(context, command, ws.absolutePath, envMap, clampedTimeout)
             if (tRes != null) return@withContext tRes
-            if (engine == Engine.TERMUX_BRIDGE) {
-                return@withContext CmdResult(
+            // The bridge may have executed the command before its response was lost.
+            // Never retry automatically in Android shell: that could repeat destructive actions.
+            return@withContext CmdResult(
                     command = command,
                     engineUsed = "Termux Bridge (offline)",
                     exitCode = 127,
                     stdout = "",
-                    stderr = "Termux bridge is not running on ${getTermuxUrl(context)}. " +
-                        "Tap 'Termux Setup' in CMD tab to start it in 1 command, or switch engine to Auto/Android Shell.",
+                    stderr = "Termux bridge request failed or response was lost. The command may have run; check its effects before retrying. Verify the Termux bridge connection.",
                     durationMs = 0
                 )
-            }
         }
 
         runViaBuiltinSh(command, ws, envMap, clampedTimeout)

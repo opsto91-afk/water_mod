@@ -972,28 +972,24 @@ class MainViewModel private constructor(application: Application, private val se
     fun runUserCommand(cmd: String) {
         val pasted = cmd.trim()
         if (pasted.isEmpty() || _termBusy.value) return
-        val clean = if (pasted.startsWith("<cmd>")) {
-            try {
-                require(pasted.endsWith("</cmd>") && pasted.indexOf("<cmd>", 5) == -1) { "Paste exactly one complete cmd block" }
-                val json = org.json.JSONObject(pasted.removePrefix("<cmd>").removeSuffix("</cmd>").trim())
-                require(json.optString("op") == "shell") { "Only op=shell is supported; other HostTest operations are not available" }
-                json.getString("cmd").also { require(it.isNotBlank()) { "Empty shell command" } }
-            } catch (e: Exception) { notify("CMD block error: ${e.message}"); return }
-        } else pasted
-        if (clean == "clear") {
-            _termHistory.value = emptyList()
+        if (pasted == "clear") { _termHistory.value = emptyList(); return }
+        if (pasted.equals("help", true) || pasted.equals("peta help", true)) {
+            _termHistory.value = _termHistory.value + TerminalEntry(pasted, org.levimc.zaphre.mcp.CommandBridge.help(), false)
+            return
+        }
+        val parsed = try { org.levimc.zaphre.mcp.CommandBridge.parse(pasted) } catch (e: Exception) {
+            _termHistory.value = _termHistory.value + TerminalEntry(pasted, "CMD format error: ${e.message}\nType help for supported formats. Nothing was executed.", true)
             return
         }
         _termBusy.value = true
         viewModelScope.launch(Dispatchers.IO) {
-            val res = ShellExecutor.execute(appCtx, clean, _termEngine.value, timeoutSecs = 45)
-            _termHistory.value = _termHistory.value + TerminalEntry(
-                command = clean,
-                output = res.formattedOutput(16_000),
-                isError = res.exitCode != 0
-            )
-            _termBusy.value = false
-            _termuxOnline.value = ShellExecutor.pingTermuxBridge(appCtx)
+            try {
+                val output = org.levimc.zaphre.mcp.CommandBridge.execute(appCtx, parsed, _termEngine.value)
+                _termHistory.value = _termHistory.value + TerminalEntry(pasted, output, output.startsWith("ERROR"))
+                _termuxOnline.value = ShellExecutor.pingTermuxBridge(appCtx)
+            } catch (e: Exception) {
+                _termHistory.value = _termHistory.value + TerminalEntry(pasted, "Command failed: ${e.message}", true)
+            } finally { _termBusy.value = false }
         }
     }
 

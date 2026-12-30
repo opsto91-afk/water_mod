@@ -17,11 +17,13 @@ object LocalMcp {
     data class Pending(val id: String, val command: String, val decision: CompletableFuture<Boolean>)
     val pending = MutableStateFlow<Pending?>(null)
     val running = MutableStateFlow(false)
+    val error = MutableStateFlow("")
     val token = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "")
     private var server: Server? = null
     const val url = "http://127.0.0.1:8788/mcp"
     @Synchronized fun start(context: Context) {
         if (server != null) return
+        error.value = ""
         val instance = Server(context.applicationContext)
         instance.start(5000, true)
         server = instance
@@ -60,21 +62,30 @@ object LocalMcp {
                     "initialize" -> JSONObject().put("protocolVersion", request.optJSONObject("params")?.optString("protocolVersion")?.takeIf { it in setOf("2024-11-05", "2025-03-26", "2025-06-18") } ?: "2025-03-26").put("capabilities", JSONObject().put("tools", JSONObject()))
                         .put("serverInfo", JSONObject().put("name", "PETA local bridge").put("version", "1.0"))
                     "ping" -> JSONObject()
-                    "tools/list" -> JSONObject().put("tools", JSONArray().put(JSONObject().put("name", "peta_shell")
-                        .put("description", "Run an Android or configured Termux shell command after explicit approval in PETA. Runs with app/Termux permissions, not root.")
-                        .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject().put("command", JSONObject().put("type", "string"))).put("required", JSONArray().put("command")))))
+                    "tools/list" -> {
+                        val tools = JSONArray()
+                        CommandBridge.schemas().forEach { schema -> tools.put(JSONObject().put("name", schema.name)
+                            .put("description", schema.description + " Requires approval in PETA.")
+                            .put("inputSchema", schema.parametersJson)) }
+                        tools.put(JSONObject().put("name", "peta_shell").put("description", "Run a shell command after approval in PETA.")
+                            .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject().put("command", JSONObject().put("type", "string"))).put("required", JSONArray().put("command"))))
+                        JSONObject().put("tools", tools)
+                    }
                     "tools/call" -> {
                         val p = request.optJSONObject("params") ?: JSONObject()
-                        require(p.optString("name") == "peta_shell") { "Unknown tool" }
-                        val cmd = p.optJSONObject("arguments")?.optString("command") ?: ""
-                        require(cmd.isNotBlank() && cmd.length <= 8000) { "Invalid command" }
-                        val approval = Pending(UUID.randomUUID().toString(), cmd, CompletableFuture())
+                        val requestedName = p.optString("name")
+                        val name = if (requestedName == "peta_shell") "run_cmd" else requestedName
+                        require(name in CommandBridge.names) { "Unknown tool" }
+                        val args = p.optJSONObject("arguments") ?: JSONObject()
+                        require(args.toString().length <= 16000) { "Arguments too long" }
+                        val call = CommandBridge.Request(name, args)
+                        val approval = Pending(UUID.randomUUID().toString(), "$name\n${args.toString(2)}", CompletableFuture())
                         synchronized(LocalMcp) { require(pending.value == null) { "Another request is awaiting approval" }; pending.value = approval }
-                        val allowed = try { approval.decision.get(60, TimeUnit.SECONDS) } catch (_: Exception) { false }
+                        val allowed = try { approval.decision.get(45, TimeUnit.SECONDS) } catch (_: Exception) { false }
                         synchronized(LocalMcp) { if (pending.value?.id == approval.id) pending.value = null }
                         val output = if (!allowed || !running.value) "Denied or approval timed out; command was not run." else
-                            runBlocking { ShellExecutor.execute(context, cmd, ShellExecutor.getPreferredEngine(context), 45).formattedOutput(16000) }
-                        JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", output))).put("isError", !allowed)
+                            runBlocking { CommandBridge.execute(context, call) }
+                        JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", output))).put("isError", !allowed || !running.value || output.startsWith("ERROR"))
                     }
                     else -> throw IllegalArgumentException("Unsupported method")
                 }
