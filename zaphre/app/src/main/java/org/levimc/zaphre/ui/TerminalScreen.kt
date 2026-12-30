@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -94,6 +95,9 @@ fun TerminalScreen(vm: MainViewModel) {
     val engine by vm.termEngine.collectAsState()
     val termuxOnline by vm.termuxOnline.collectAsState()
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val mcpRunning by org.levimc.zaphre.mcp.LocalMcp.running.collectAsState()
+    var mcpMessage by remember { mutableStateOf("") }
 
     var cmdText by rememberSaveable { mutableStateOf("") }
     var showTermuxDialog by remember { mutableStateOf(false) }
@@ -229,6 +233,25 @@ fun TerminalScreen(vm: MainViewModel) {
         }
         HorizontalDivider(color = ZaphBorder.copy(alpha = 0.6f))
 
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = {
+                clipboard.setText(AnnotatedString("""You are helping me use PETA V93 on my Android phone. For each command, return exactly one block: <cmd>{"op":"shell","cmd":"ls -la"}</cmd>. I paste it into PETA CMD, review and run it, then paste the result back. Do not claim execution before seeing the result. Default is Android shell in PETA's workspace; Python and extra tools require a configured Termux bridge. Commands run with app or Termux permissions, not root. Use one command at a time and ask before destructive changes. Only op=shell is supported, not the other HostTest operations."""))
+            }) { Text("Copy prompt") }
+            TextButton(enabled = history.isNotEmpty(), onClick = {
+                history.lastOrNull()?.let { clipboard.setText(AnnotatedString("Command:\n${it.command}\n\nResult:\n${it.output}")) }
+            }) { Text("Copy for AI") }
+            TextButton(onClick = {
+                runCatching { if (mcpRunning) org.levimc.zaphre.mcp.LocalMcp.stop() else org.levimc.zaphre.mcp.LocalMcp.start(context) }
+                    .onFailure { mcpMessage = "MCP start failed: ${it.message}" }
+            }) { Text(if (mcpRunning) "Stop MCP" else "Start MCP") }
+            if (mcpRunning) TextButton(onClick = {
+                clipboard.setText(AnnotatedString("${org.levimc.zaphre.mcp.LocalMcp.url}\nAuthorization: Bearer ${org.levimc.zaphre.mcp.LocalMcp.token}"))
+                mcpMessage = "URL and bearer token copied. Share only with your trusted local MCP client."
+            }) { Text("Copy MCP connection") }
+        }
+        if (mcpRunning) Text("MCP on: 127.0.0.1:8788/mcp · each command requires your approval · app must stay running", color = ZaphSubtext, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        if (mcpMessage.isNotEmpty()) Text(mcpMessage, color = ZaphSubtext, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
+
         // Terminal scrollback
         LazyColumn(
             state = listState,
@@ -291,7 +314,8 @@ fun TerminalScreen(vm: MainViewModel) {
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("grep -rn LiquidBlock .", fontFamily = FontFamily.Monospace, fontSize = 12.sp) },
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = ZaphText),
-                singleLine = true,
+                singleLine = false,
+                maxLines = 5,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = {
                     val c = cmdText

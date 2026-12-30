@@ -129,6 +129,11 @@ jobs:
               print('::error::' + text[-8000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A'))
           PY
 
+      - name: Package PETA source
+        run: |
+          mkdir -p zaphre/dist
+          git archive --format=zip --output=zaphre/dist/PETA-V93-source.zip "$GITHUB_SHA" zaphre
+
       - name: Upload ZaphRE APK Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -148,7 +153,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release already exists; keeping the original asset."
           else
-            gh release create "$TAG" "$APK" \
+            gh release create "$TAG" "$APK" zaphre/dist/PETA-V93-source.zip \
               --target "$GITHUB_SHA" \
               --title "PETA V93 build ${GITHUB_SHA:0:8}" \
               --notes "Arm64 side-by-side build. Signing: ${PETA_SIGNING_MODE}. A temporary debug key will not match previous builds and cannot provide reliable in-place updates. Separate package; automatic v3 private-data migration is not available. Job recovery and media/provider support have platform limits."

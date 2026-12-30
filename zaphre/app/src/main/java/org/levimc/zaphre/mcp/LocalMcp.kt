@@ -1,0 +1,88 @@
+package org.levimc.zaphre.mcp
+
+import android.content.Context
+import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.levimc.zaphre.terminal.ShellExecutor
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+
+/** Loopback only. Every command requires an explicit, short-lived on-device approval. */
+object LocalMcp {
+    data class Pending(val id: String, val command: String, val decision: CompletableFuture<Boolean>)
+    val pending = MutableStateFlow<Pending?>(null)
+    val running = MutableStateFlow(false)
+    val token = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "")
+    private var server: Server? = null
+    const val url = "http://127.0.0.1:8788/mcp"
+    @Synchronized fun start(context: Context) {
+        if (server != null) return
+        val instance = Server(context.applicationContext)
+        instance.start(5000, true)
+        server = instance
+        running.value = true
+    }
+    @Synchronized fun stop() {
+        pending.value?.decision?.complete(false)
+        server?.stop()
+        server = null
+        running.value = false
+    }
+    fun decide(allowed: Boolean) { pending.value?.decision?.complete(allowed) }
+    private class Server(val context: Context) : NanoHTTPD("127.0.0.1", 8788) {
+        override fun serve(session: IHTTPSession): Response {
+            fun text(code: Response.Status, body: String) = newFixedLengthResponse(code, "application/json", body).apply {
+                addHeader("Cache-Control", "no-store")
+            }
+            if (session.uri != "/mcp") return text(Response.Status.NOT_FOUND, "{}")
+            val auth = session.headers["authorization"] ?: ""
+            if (!MessageDigest.isEqual(auth.toByteArray(), "Bearer $token".toByteArray())) return text(Response.Status.UNAUTHORIZED, "{}")
+            // Reject browser-origin requests to prevent DNS-rebinding/browser cross-origin abuse.
+            if (session.headers.containsKey("origin")) return text(Response.Status.FORBIDDEN, "{}")
+            if (session.method != Method.POST) return text(Response.Status.METHOD_NOT_ALLOWED, "{}")
+            return try {
+                val n = session.headers["content-length"]?.toLongOrNull() ?: 0
+                require(n in 1..32768) { "Invalid request length" }
+                val bytes = ByteArray(n.toInt())
+                var read = 0
+                while (read < bytes.size) { val r = session.inputStream.read(bytes, read, bytes.size - read); if (r < 0) break; read += r }
+                require(read == bytes.size) { "Incomplete request" }
+                val request = JSONObject(String(bytes, Charsets.UTF_8))
+                val method = request.optString("method")
+                if (!request.has("id")) return newFixedLengthResponse(Response.Status.ACCEPTED, "application/json", "")
+                val id = request.get("id")
+                val result = when (method) {
+                    "initialize" -> JSONObject().put("protocolVersion", request.optJSONObject("params")?.optString("protocolVersion")?.takeIf { it in setOf("2024-11-05", "2025-03-26", "2025-06-18") } ?: "2025-03-26").put("capabilities", JSONObject().put("tools", JSONObject()))
+                        .put("serverInfo", JSONObject().put("name", "PETA local bridge").put("version", "1.0"))
+                    "ping" -> JSONObject()
+                    "tools/list" -> JSONObject().put("tools", JSONArray().put(JSONObject().put("name", "peta_shell")
+                        .put("description", "Run an Android or configured Termux shell command after explicit approval in PETA. Runs with app/Termux permissions, not root.")
+                        .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject().put("command", JSONObject().put("type", "string"))).put("required", JSONArray().put("command")))))
+                    "tools/call" -> {
+                        val p = request.optJSONObject("params") ?: JSONObject()
+                        require(p.optString("name") == "peta_shell") { "Unknown tool" }
+                        val cmd = p.optJSONObject("arguments")?.optString("command") ?: ""
+                        require(cmd.isNotBlank() && cmd.length <= 8000) { "Invalid command" }
+                        val approval = Pending(UUID.randomUUID().toString(), cmd, CompletableFuture())
+                        synchronized(LocalMcp) { require(pending.value == null) { "Another request is awaiting approval" }; pending.value = approval }
+                        val allowed = try { approval.decision.get(60, TimeUnit.SECONDS) } catch (_: Exception) { false }
+                        synchronized(LocalMcp) { if (pending.value?.id == approval.id) pending.value = null }
+                        val output = if (!allowed || !running.value) "Denied or approval timed out; command was not run." else
+                            runBlocking { ShellExecutor.execute(context, cmd, ShellExecutor.getPreferredEngine(context), 45).formattedOutput(16000) }
+                        JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", output))).put("isError", !allowed)
+                    }
+                    else -> throw IllegalArgumentException("Unsupported method")
+                }
+                text(Response.Status.OK, JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString())
+            } catch (e: Exception) {
+                text(Response.Status.BAD_REQUEST, JSONObject().put("jsonrpc", "2.0").put("id", JSONObject.NULL)
+                    .put("error", JSONObject().put("code", -32600).put("message", e.message ?: "Invalid request")).toString())
+            }
+        }
+    }
+}

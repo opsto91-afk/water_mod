@@ -16,6 +16,8 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -56,6 +58,14 @@ fun ZaphReRoot(
     val toastMsg by vm.toastMessage.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val mcpPending by org.levimc.zaphre.mcp.LocalMcp.pending.collectAsState()
+    mcpPending?.let { request ->
+        AlertDialog(onDismissRequest = { org.levimc.zaphre.mcp.LocalMcp.decide(false) },
+            title = { Text("Allow external AI command?") },
+            text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(request.command) } },
+            confirmButton = { TextButton(onClick = { org.levimc.zaphre.mcp.LocalMcp.decide(true) }) { Text("Run") } },
+            dismissButton = { TextButton(onClick = { org.levimc.zaphre.mcp.LocalMcp.decide(false) }) { Text("Deny") } })
+    }
     val focusManager = LocalFocusManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {

@@ -13,8 +13,8 @@ android {
         applicationId = "org.levimc.zaphr4"
         minSdk = 28
         targetSdk = 35
-        versionCode = 6
-        versionName = "3.1.0"
+        versionCode = 7
+        versionName = "3.2.0"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -96,6 +96,7 @@ android {
 }
 
 dependencies {
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
 

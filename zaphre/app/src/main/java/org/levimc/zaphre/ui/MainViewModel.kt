@@ -970,8 +970,16 @@ class MainViewModel private constructor(application: Application, private val se
     }
 
     fun runUserCommand(cmd: String) {
-        val clean = cmd.trim()
-        if (clean.isEmpty() || _termBusy.value) return
+        val pasted = cmd.trim()
+        if (pasted.isEmpty() || _termBusy.value) return
+        val clean = if (pasted.startsWith("<cmd>")) {
+            try {
+                require(pasted.endsWith("</cmd>") && pasted.indexOf("<cmd>", 5) == -1) { "Paste exactly one complete cmd block" }
+                val json = org.json.JSONObject(pasted.removePrefix("<cmd>").removeSuffix("</cmd>").trim())
+                require(json.optString("op") == "shell") { "Only op=shell is supported; other HostTest operations are not available" }
+                json.getString("cmd").also { require(it.isNotBlank()) { "Empty shell command" } }
+            } catch (e: Exception) { notify("CMD block error: ${e.message}"); return }
+        } else pasted
         if (clean == "clear") {
             _termHistory.value = emptyList()
             return
