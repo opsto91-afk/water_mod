@@ -10,11 +10,11 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "org.levimc.zaphr7"
+        applicationId = "org.levimc.zaphr8"
         minSdk = 28
         targetSdk = 35
-        versionCode = 10
-        versionName = "3.3.0"
+        versionCode = 11
+        versionName = "3.4.0"
 
         ndk {
             abiFilters += "arm64-v8a"

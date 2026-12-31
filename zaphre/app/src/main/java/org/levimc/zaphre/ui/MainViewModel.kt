@@ -911,6 +911,7 @@ class MainViewModel private constructor(application: Application, private val se
                     else org.levimc.zaphre.ai.PortableBackup.export(appCtx, uri, password)
                 if (restore) {
                     _sessions.value = ChatHistoryStore.listSessions(appCtx)
+                    _sessions.value.firstOrNull()?.let { _currentSession.value = it }
                     _aiSettings.value = AiSettingsStore.load(appCtx)
                     _customProfiles.value = AiSettingsStore.profiles(appCtx)
                     refreshFiles()
@@ -922,12 +923,24 @@ class MainViewModel private constructor(application: Application, private val se
         }
     }
 
+    fun reloadAfterFullRestore() {
+        viewModelScope.launch(Dispatchers.IO) {
+            refreshAll()
+            _sessions.value = ChatHistoryStore.listSessions(appCtx)
+            _sessions.value.firstOrNull()?.let { _currentSession.value = it }
+            _customProfiles.value = AiSettingsStore.profiles(appCtx)
+            LocalLlama.restoreOptions(appCtx)
+            LocalLlama.refresh(appCtx)
+        }
+    }
+
     fun importChatArchive(uri: Uri) {
         if (_agentBusy.value) { notify("Stop the active response before importing chats"); return }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { org.levimc.zaphre.ai.ChatArchive.import(appCtx, uri) }.onSuccess { count ->
                 _sessions.value = ChatHistoryStore.listSessions(appCtx)
-                notify("Imported $count chat(s) as new copies")
+                _sessions.value.firstOrNull()?.let { _currentSession.value = it }
+                notify("Imported $count chat(s) as new copies. Open the chat menu to see them.")
             }.onFailure { notify("Chat import failed: ${it.message}") }
         }
     }

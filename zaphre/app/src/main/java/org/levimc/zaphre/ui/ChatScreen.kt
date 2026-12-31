@@ -217,6 +217,8 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(currentSession.id) { attachment = null; mediaAttachment = null; attachmentError = null }
+    var showBackupAccount by remember { mutableStateOf(false) }
+    if (showBackupAccount) BackupAccountScreen(vm = vm, onClose = { showBackupAccount = false })
     var portableMode by remember { mutableStateOf<String?>(null) }
     var portablePass by remember { mutableStateOf("") }
     var portablePendingPass by remember { mutableStateOf("") }
@@ -320,6 +322,7 @@ fun ChatScreen(
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 16.dp)
                         )
+                        Spacer(Modifier.weight(1f))
                     } else {
                         LazyColumn(modifier = Modifier.weight(1f)) {
                             items(sessions, key = { it.id }) { s ->
@@ -363,6 +366,8 @@ fun ChatScreen(
                             }
                         }
                     }
+                    HorizontalDivider(color = ZaphBorder)
+                    TextButton(onClick = { showBackupAccount = true }) { Text("Account · Full backup / restore", color = ZaphText) }
                 }
             }
         }

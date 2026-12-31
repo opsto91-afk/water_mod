@@ -12,6 +12,11 @@ class ZaphReApp : Application() {
         instance = this
         org.levimc.zaphre.ai.AiApiClient.initialize(this)
         createNotificationChannels()
+        // Remove abandoned plaintext staging directories from interrupted restores.
+        Thread {
+            val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            cacheDir.listFiles()?.filter { it.isDirectory && it.name.startsWith("peta-restore-") && it.lastModified() < cutoff && !java.io.File(it, "RECOVERY_REQUIRED").exists() }?.forEach { it.deleteRecursively() }
+        }.start()
     }
 
     private fun createNotificationChannels() {
