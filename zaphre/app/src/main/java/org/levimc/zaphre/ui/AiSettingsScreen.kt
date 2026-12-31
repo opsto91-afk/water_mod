@@ -87,6 +87,8 @@ fun AiSettingsScreen(vm: MainViewModel) {
     val customProfiles by vm.customProfiles.collectAsState()
     var profileName by remember { mutableStateOf("") }
     val fetchedModels by vm.fetchedModels.collectAsState()
+    val modelScan by vm.modelScan.collectAsState()
+    var confirmModelScan by remember { mutableStateOf(false) }
     val testStatus by vm.aiTestStatus.collectAsState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -164,6 +166,12 @@ fun AiSettingsScreen(vm: MainViewModel) {
         customPrompt = customPrompt
     )
 
+    if (confirmModelScan) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmModelScan = false }, title = { Text("Check fetched models?") },
+        text = { Text("This sends one small generation request per model using the primary API key. It can use quota or incur charges. Checking stops on HTTP 401 or 429; you can stop it at any time.") },
+        confirmButton = { TextButton(onClick = { confirmModelScan = false; vm.scanModels(currentDraft()) }) { Text("Start checks") } },
+        dismissButton = { TextButton(onClick = { confirmModelScan = false }) { Text("Cancel") } })
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -200,23 +208,21 @@ fun AiSettingsScreen(vm: MainViewModel) {
             Surface(shape = RoundedCornerShape(14.dp), color = ZaphSurface) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("GitHub integration", color = ZaphText, fontWeight = FontWeight.Bold)
-                    Text("Create a token-only preset by enabling GitHub and saving a credential. AI can list accessible repositories and propose text-file changes; each commit requires approval. Default target below is optional.", color = ZaphSubtext, fontSize = 11.sp)
+                    Text("Connect with your token. AI can list accessible repositories and propose text-file changes; each commit needs your approval.", color = ZaphSubtext, fontSize = 11.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Enable GitHub tool", modifier = Modifier.weight(1f), color = ZaphText)
                         Switch(checked = ghEnabled, onCheckedChange = { value ->
-                            ghEnabled = value
-                            if (!value) runCatching { GitHubIntegration.save(context, false, ghOwner, ghRepo, ghBranch, "") }.onFailure { ghStatus = "Could not disable: ${it.message}" }
+                            runCatching { GitHubIntegration.save(context, value, ghOwner, ghRepo, ghBranch, if (value) ghToken else "") }
+                                .onSuccess { ghEnabled = value; if (value) ghToken = ""; ghStatus = if (value) "GitHub enabled" else "GitHub disabled" }
+                                .onFailure { ghStatus = "Could not change setting: ${it.message}" }
                         })
                     }
-                    OutlinedTextField(value = ghOwner, onValueChange = { ghOwner = it }, label = { Text("Default owner (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = ghRepo, onValueChange = { ghRepo = it }, label = { Text("Default repository (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = ghBranch, onValueChange = { ghBranch = it }, label = { Text("Default branch (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = ghToken, onValueChange = { ghToken = it }, label = { Text("GitHub credential (leave blank to keep saved)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedButton(onClick = {
-                        runCatching { GitHubIntegration.save(context, ghEnabled, ghOwner, ghRepo, ghBranch, ghToken) }
-                            .onSuccess { ghStatus = "GitHub settings saved"; ghToken = "" }
+                        runCatching { GitHubIntegration.save(context, true, "", "", "", ghToken) }
+                            .onSuccess { ghEnabled = true; ghOwner = ""; ghRepo = ""; ghBranch = ""; ghStatus = "GitHub connected; token saved"; ghToken = "" }
                             .onFailure { ghStatus = "Could not save: ${it.message}" }
-                    }) { Text("Save GitHub settings") }
+                    }) { Text("Connect / save token") }
                     if (ghStatus.isNotBlank()) Text(ghStatus, color = ZaphSubtext, fontSize = 11.sp)
                 }
             }
@@ -387,20 +393,42 @@ fun AiSettingsScreen(vm: MainViewModel) {
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    val choices = (fetchedModels + saved.preset.suggestedModels).distinct()
+                    val matchingFetched = if (vm.modelsMatch(currentDraft())) fetchedModels else emptyList()
+                    val choices = (matchingFetched + saved.preset.suggestedModels).distinct()
                     if (choices.isNotEmpty()) {
                         OutlinedTextField(
                             value = modelSearch, onValueChange = { modelSearch = it },
                             label = { Text("Search models") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text("${fetchedModels.size} returned by API. Listed models may still require access or quota.", color = ZaphSubtext, fontSize = 11.sp)
+                        Text("${matchingFetched.size} returned by API. Listed models may still require access or quota.", color = ZaphSubtext, fontSize = 11.sp)
                         Column(Modifier.fillMaxWidth().height(180.dp).verticalScroll(rememberScrollState())) {
                             choices.filter { it.contains(modelSearch, ignoreCase = true) }.forEach { m ->
                                 TextButton(onClick = { model = m }, modifier = Modifier.fillMaxWidth()) {
                                     Text(if (model == m) "✓ $m" else m, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                                 }
                             }
+                        }
+                    }
+
+                    if (matchingFetched.isNotEmpty()) {
+                        val scanMatches = modelScan.fingerprint == vm.modelFingerprint(currentDraft())
+                        val results = if (scanMatches) modelScan.results else emptyMap()
+                        val available = results.filterValues { it == "Available" }.keys.toList()
+                        Text("Checked available models: ${available.size} / ${matchingFetched.size}", color = ZaphText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text("A successful check means the provider responded now; future quota, tool support and availability may differ.", color = ZaphSubtext, fontSize = 11.sp)
+                        if (scanMatches && modelScan.progress.isNotBlank()) Text(modelScan.progress, color = ZaphSubtext, fontSize = 11.sp)
+                        if (available.isNotEmpty()) Column(Modifier.fillMaxWidth().height(140.dp).verticalScroll(rememberScrollState())) {
+                            available.filter { it.contains(modelSearch, true) }.forEach { m ->
+                                TextButton(onClick = { model = m }, modifier = Modifier.fillMaxWidth()) { Text(if (model == m) "✓ $m" else m, fontSize = 12.sp) }
+                            }
+                        }
+                        if (results.isNotEmpty()) {
+                            val unsuccessful = results.filterValues { it != "Available" }
+                            if (unsuccessful.isNotEmpty()) Text("Other checks: " + unsuccessful.values.groupingBy { it }.eachCount().entries.joinToString { "${it.key}: ${it.value}" }, color = ZaphSubtext, fontSize = 11.sp)
+                        }
+                        OutlinedButton(onClick = { if (scanMatches && modelScan.running) vm.stopModelScan() else confirmModelScan = true }) {
+                            Text(if (scanMatches && modelScan.running) "Stop checking" else "Check all fetched models")
                         }
                     }
 

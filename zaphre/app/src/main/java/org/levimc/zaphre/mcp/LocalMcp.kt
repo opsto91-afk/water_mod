@@ -18,6 +18,11 @@ object LocalMcp {
     val pending = MutableStateFlow<Pending?>(null)
     val running = MutableStateFlow(false)
     val error = MutableStateFlow("")
+    val lastRequest = MutableStateFlow("No client request received yet")
+    fun noTokenMode(context: Context) = context.getSharedPreferences("peta_mcp", Context.MODE_PRIVATE).getBoolean("no_token", false)
+    fun setNoTokenMode(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("peta_mcp", Context.MODE_PRIVATE).edit().putBoolean("no_token", enabled).apply()
+    }
     val token = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "")
     private var server: Server? = null
     const val url = "http://127.0.0.1:8788/mcp"
@@ -38,18 +43,24 @@ object LocalMcp {
     fun decide(allowed: Boolean) { pending.value?.decision?.complete(allowed) }
     private class Server(val context: Context) : NanoHTTPD("127.0.0.1", 8788) {
         override fun serve(session: IHTTPSession): Response {
-            fun text(code: Response.Status, body: String) = newFixedLengthResponse(code, "application/json", body).apply {
+            fun text(code: Response.Status, body: String): Response {
+                lastRequest.value = "${session.method} ${if (session.uri == "/mcp" || session.uri == "/") session.uri else "other path"} → ${code.requestStatus} · auth ${if (session.headers.containsKey("authorization")) "present" else "absent"}"
+                return newFixedLengthResponse(code, "application/json", body).apply {
                 addHeader("Cache-Control", "no-store")
                 // A rejected request can still have an unread body. Never reuse that socket:
                 // otherwise its JSON body is parsed as the next HTTP request line.
-                addHeader("Connection", "close")
+                    addHeader("Connection", "close")
+                }
             }
-            if (session.uri != "/mcp") return text(Response.Status.NOT_FOUND, "{}")
-            val auth = session.headers["authorization"] ?: ""
-            if (!MessageDigest.isEqual(auth.toByteArray(), "Bearer $token".toByteArray())) return text(Response.Status.UNAUTHORIZED, "{}")
+            if (session.uri != "/mcp" && session.uri != "/") return text(Response.Status.NOT_FOUND, "{\"error\":\"Use /mcp\"}")
             // Reject browser-origin requests to prevent DNS-rebinding/browser cross-origin abuse.
-            if (session.headers.containsKey("origin")) return text(Response.Status.FORBIDDEN, "{}")
-            if (session.method != Method.POST) return text(Response.Status.METHOD_NOT_ALLOWED, "{}")
+            if (session.headers.containsKey("origin")) return text(Response.Status.FORBIDDEN, "{\"error\":\"Browser Origin not accepted\"}")
+            // Streamable HTTP clients may probe an optional SSE GET stream.
+            if (session.method != Method.POST) return text(Response.Status.METHOD_NOT_ALLOWED, "{\"error\":\"POST only; SSE not supported\"}")
+            val auth = session.headers["authorization"] ?: ""
+            val authenticated = MessageDigest.isEqual(auth.toByteArray(), "Bearer $token".toByteArray())
+            if (!authenticated && !(auth.isEmpty() && noTokenMode(context)))
+                return text(Response.Status.UNAUTHORIZED, "{\"error\":\"MCP authorization required; configure Bearer token or enable local no-token mode in PETA CMD\"}")
             return try {
                 val n = session.headers["content-length"]?.toLongOrNull() ?: 0
                 require(n in 1..32768) { "Invalid request length" }
@@ -63,11 +74,11 @@ object LocalMcp {
                 val id = request.get("id")
                 val result = when (method) {
                     "server/discover" -> JSONObject().put("resultType", "complete")
-                        .put("supportedVersions", JSONArray().put("2026-07-28").put("2025-06-18").put("2025-03-26").put("2024-11-05"))
+                        .put("supportedVersions", JSONArray().put("2026-07-28").put("2025-11-25").put("2025-06-18").put("2025-03-26").put("2024-11-05"))
                         .put("capabilities", JSONObject().put("tools", JSONObject()))
                         .put("_meta", JSONObject().put("io.modelcontextprotocol/serverInfo", JSONObject().put("name", "PETA local bridge").put("version", "1.0")))
                         .put("ttlMs", 0).put("cacheScope", "private")
-                    "initialize" -> JSONObject().put("protocolVersion", request.optJSONObject("params")?.optString("protocolVersion")?.takeIf { it in setOf("2024-11-05", "2025-03-26", "2025-06-18") } ?: "2025-03-26").put("capabilities", JSONObject().put("tools", JSONObject()))
+                    "initialize" -> JSONObject().put("protocolVersion", request.optJSONObject("params")?.optString("protocolVersion")?.takeIf { it in setOf("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25") } ?: "2025-03-26").put("capabilities", JSONObject().put("tools", JSONObject()))
                         .put("serverInfo", JSONObject().put("name", "PETA local bridge").put("version", "1.0"))
                     "ping" -> JSONObject()
                     "tools/list" -> {
@@ -95,7 +106,8 @@ object LocalMcp {
                             runBlocking { CommandBridge.execute(context, call) }
                         JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", output))).put("isError", !allowed || !running.value || output.startsWith("ERROR"))
                     }
-                    else -> throw IllegalArgumentException("Unsupported method")
+                    else -> return text(Response.Status.OK, JSONObject().put("jsonrpc", "2.0").put("id", id)
+                        .put("error", JSONObject().put("code", -32601).put("message", "Method not found")).toString())
                 }
                 if (request.optJSONObject("params")?.optJSONObject("_meta")?.optString("io.modelcontextprotocol/protocolVersion") == "2026-07-28") {
                     result.put("resultType", "complete")

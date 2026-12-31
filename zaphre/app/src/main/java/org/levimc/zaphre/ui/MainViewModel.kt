@@ -259,6 +259,45 @@ class MainViewModel private constructor(application: Application, private val se
     private val _fetchedModels = MutableStateFlow<List<String>>(emptyList())
     val fetchedModels: StateFlow<List<String>> = _fetchedModels.asStateFlow()
 
+    data class ModelScan(val fingerprint: String = "", val results: Map<String, String> = emptyMap(), val running: Boolean = false, val progress: String = "")
+    private val _modelScan = MutableStateFlow(ModelScan())
+    val modelScan = _modelScan.asStateFlow()
+    private var modelScanJob: Job? = null
+    private var modelScanGeneration = 0
+    private var fetchedFingerprint = ""
+    fun modelFingerprint(settings: ActiveAiSettings): String {
+        val raw = listOf(settings.providerId, settings.protocol.name, settings.baseUrl.trim(), settings.apiKey).joinToString("\u0000")
+        return java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+    fun modelsMatch(settings: ActiveAiSettings) = fetchedFingerprint == modelFingerprint(settings)
+    fun stopModelScan() { modelScanGeneration++; modelScanJob?.cancel(); modelScanJob = null; _modelScan.value = _modelScan.value.copy(running = false, progress = "Stopped") }
+    fun scanModels(settings: ActiveAiSettings) {
+        if (modelScanJob?.isActive == true) return
+        if (settings.preset.isLocal || !modelsMatch(settings)) { notify("Fetch models for this provider and key first"); return }
+        val models = _fetchedModels.value.distinct()
+        if (models.isEmpty()) { notify("No fetched models to check"); return }
+        val fingerprint = modelFingerprint(settings)
+        _modelScan.value = ModelScan(fingerprint = fingerprint, running = true, progress = "Starting…")
+        val generation = ++modelScanGeneration
+        modelScanJob = viewModelScope.launch {
+            try {
+                for ((i, model) in models.withIndex()) {
+                    _modelScan.value = _modelScan.value.copy(progress = "Checking ${i + 1}/${models.size}: $model")
+                    val result = try { AiApiClient.probeModel(settings, model) }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { "Inconclusive: invalid request or endpoint" }
+                    _modelScan.value = _modelScan.value.copy(results = _modelScan.value.results + (model to result))
+                    if (result == "HTTP 429" || result == "HTTP 401") {
+                        _modelScan.value = _modelScan.value.copy(progress = "Stopped at $result; remaining models not checked")
+                        return@launch
+                    }
+                    delay(300)
+                }
+                _modelScan.value = _modelScan.value.copy(progress = "Finished ${models.size} checks")
+            } finally { if (modelScanGeneration == generation) _modelScan.value = _modelScan.value.copy(running = false) }
+        }
+    }
+
     private val _aiTestStatus = MutableStateFlow<String?>(null)
     val aiTestStatus: StateFlow<String?> = _aiTestStatus.asStateFlow()
 
@@ -1076,6 +1115,9 @@ class MainViewModel private constructor(application: Application, private val se
 
     fun switchAiProvider(providerId: String) {
         if (_agentBusy.value) { notify("Wait for the current response before switching providers"); return }
+        stopModelScan()
+        _modelScan.value = ModelScan()
+        fetchedFingerprint = ""
         _fetchedModels.value = emptyList()
         _aiTestStatus.value = null
         _aiSettings.value = AiSettingsStore.selectProvider(appCtx, providerId)
@@ -1097,15 +1139,23 @@ class MainViewModel private constructor(application: Application, private val se
     fun fetchModelsFromApi(current: ActiveAiSettings) {
         if (runCatching { AiSettingsStore.save(appCtx, current) }.isFailure) { notify("Could not save provider settings"); return }
         _aiSettings.value = current
+        stopModelScan()
+        _modelScan.value = ModelScan()
+        _fetchedModels.value = emptyList()
+        fetchedFingerprint = ""
+        val fingerprint = modelFingerprint(current)
         _aiTestStatus.value = "Fetching models from ${current.preset.name}..."
         viewModelScope.launch {
             val res = AiApiClient.fetchAvailableModels(current)
             res.fold(
                 onSuccess = { list ->
+                    if (modelFingerprint(_aiSettings.value) != fingerprint) return@fold
+                    fetchedFingerprint = fingerprint
                     _fetchedModels.value = list
                     _aiTestStatus.value = "Found ${list.size} models — tap any model to select."
                 },
                 onFailure = { e ->
+                    if (modelFingerprint(_aiSettings.value) != fingerprint) return@fold
                     _aiTestStatus.value = "Fetch failed: ${e.message}"
                 }
             )

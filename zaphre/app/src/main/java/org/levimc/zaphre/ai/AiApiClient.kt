@@ -226,33 +226,100 @@ object AiApiClient {
         resp
     }
 
+    /** One explicit, billable generation probe using the primary key only. No tools or key rotation. */
+    @OptIn(InternalCoroutinesApi::class)
+    suspend fun probeModel(settings: ActiveAiSettings, model: String): String = withContext(Dispatchers.IO) {
+        require(!settings.preset.isLocal && settings.providerId != "local_builtin") { "Online provider required" }
+        validateCustomEndpoint(settings.copy(model = model), requireModel = true)
+        val messages = JSONArray().put(JSONObject().put("role", "user").put("content", "Reply OK."))
+        val rb = Request.Builder()
+        val payload: JSONObject
+        when (settings.protocol) {
+            ApiProtocol.GEMINI_NATIVE -> {
+                val clean = model.removePrefix("models/")
+                require(clean.matches(Regex("[A-Za-z0-9._-]+"))) { "Unsupported model ID" }
+                val url = "${settings.baseUrl.trimEnd('/')}/models/$clean:generateContent".toHttpUrlOrNull()
+                    ?: throw IOException("Invalid endpoint")
+                rb.url(url.newBuilder().addQueryParameter("key", settings.apiKey).build())
+                payload = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Reply OK.")))))
+                    .put("generationConfig", JSONObject().put("maxOutputTokens", 32))
+            }
+            ApiProtocol.ANTHROPIC_NATIVE -> {
+                rb.url("${normalizeBaseUrl(settings.baseUrl)}/messages").header("x-api-key", settings.apiKey).header("anthropic-version", "2023-06-01")
+                payload = JSONObject().put("model", model).put("max_tokens", 32).put("messages", messages)
+            }
+            ApiProtocol.OPENAI_COMPAT -> {
+                rb.url("${normalizeBaseUrl(settings.baseUrl)}/chat/completions")
+                if (settings.apiKey.isNotBlank()) rb.header("Authorization", "Bearer ${settings.apiKey}")
+                payload = JSONObject().put("model", model).put("max_tokens", 32).put("messages", messages)
+            }
+        }
+        val client = httpClient.newBuilder().callTimeout(30, TimeUnit.SECONDS).followRedirects(false).build()
+        val call = client.newCall(rb.post(payload.toString().toRequestBody(JSON_MEDIA)).build())
+        val job = currentCoroutineContext()[Job]
+        val handle = job?.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { if (it != null) call.cancel() }
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) return@withContext "HTTP ${response.code}"
+                val body = response.body?.source() ?: return@withContext "Inconclusive: empty response"
+                body.request(1_000_001)
+                if (body.buffer.size > 1_000_000) return@withContext "Inconclusive: response too large"
+                val json = runCatching { JSONObject(body.readUtf8()) }.getOrNull() ?: return@withContext "Inconclusive: invalid response"
+                val entries = when (settings.protocol) {
+                    ApiProtocol.GEMINI_NATIVE -> json.optJSONArray("candidates")
+                    ApiProtocol.ANTHROPIC_NATIVE -> json.optJSONArray("content")
+                    ApiProtocol.OPENAI_COMPAT -> json.optJSONArray("choices")
+                }
+                if (entries != null && entries.length() > 0) "Available" else "Inconclusive: no response content"
+            }
+        } catch (e: IOException) {
+            job?.ensureActive()
+            "Inconclusive: network or timeout"
+        } finally { handle?.dispose() }
+    }
+
     suspend fun fetchAvailableModels(settings: ActiveAiSettings): Result<List<String>> = withContext(Dispatchers.IO) {
         runCatching {
             validateCustomEndpoint(settings, requireModel = false)
             when (settings.protocol) {
                 ApiProtocol.GEMINI_NATIVE -> {
                     require(settings.apiKey.isNotBlank()) { "Enter your Google Gemini API key first" }
-                    val url = "${settings.baseUrl}/models?key=${settings.apiKey}&pageSize=100"
-                    val req = Request.Builder().url(url).get().build()
-                    httpClient.newCall(req).execute().use { r ->
-                        val body = r.body?.string().orEmpty()
-                        if (!r.isSuccessful) throw IOException("Gemini HTTP ${r.code}: ${extractApiError(body)}")
-                        val arr = JSONObject(body).optJSONArray("models") ?: JSONArray()
-                        buildList {
-                            for (i in 0 until arr.length()) {
-                                val m = arr.getJSONObject(i)
-                                val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
-                                if ("generateContent" in methods) {
-                                    val name = m.optString("name").removePrefix("models/")
-                                    if (name.isNotBlank() && "embedding" !in name) add(name)
-                                }
+                    val base = "${settings.baseUrl.trimEnd('/')}/models".toHttpUrlOrNull() ?: throw IOException("Invalid Gemini endpoint")
+                    val models = mutableSetOf<String>()
+                    val seen = mutableSetOf<String>()
+                    var pageToken = ""
+                    var pages = 0
+                    do {
+                        currentCoroutineContext().ensureActive()
+                        if (++pages > 20) throw IOException("Model list exceeds 20 pages")
+                        val url = base.newBuilder().addQueryParameter("key", settings.apiKey).addQueryParameter("pageSize", "100")
+                            .apply { if (pageToken.isNotBlank()) addQueryParameter("pageToken", pageToken) }.build()
+                        val req = Request.Builder().url(url).get().build()
+                        val root = httpClient.newCall(req).execute().use { r ->
+                            val source = r.body?.source() ?: throw IOException("Empty Gemini response")
+                            source.request(2_000_001)
+                            if (source.buffer.size > 2_000_000) throw IOException("Model response too large")
+                            val body = source.readUtf8()
+                            if (!r.isSuccessful) throw IOException("Gemini HTTP ${r.code}: ${extractApiError(body)}")
+                            JSONObject(body)
+                        }
+                        val arr = root.optJSONArray("models") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val m = arr.getJSONObject(i)
+                            val methods = m.optJSONArray("supportedGenerationMethods")?.toString().orEmpty()
+                            if ("generateContent" in methods) {
+                                val name = m.optString("name").removePrefix("models/")
+                                if (name.isNotBlank() && "embedding" !in name) models.add(name)
                             }
-                        }.sortedDescending()
-                    }
+                        }
+                        pageToken = root.optString("nextPageToken")
+                        if (pageToken.isNotBlank() && !seen.add(pageToken)) throw IOException("Repeated model page token")
+                    } while (pageToken.isNotBlank())
+                    models.sortedDescending()
                 }
 
                 ApiProtocol.ANTHROPIC_NATIVE -> {
-                    if (settings.apiKey.isBlank()) return@runCatching settings.preset.suggestedModels
+                    require(settings.apiKey.isNotBlank()) { "Enter your Anthropic API key first" }
                     val req = Request.Builder()
                         .url("${normalizeBaseUrl(settings.baseUrl)}/models")
                         .header("x-api-key", settings.apiKey)

@@ -102,8 +102,14 @@ class McpOverlayService : Service() {
         }
         root.addView(ball, LinearLayout.LayoutParams(dp(ballDp), dp(ballDp)))
         if (!expanded) return
+        // Keep the expanded controls visible even when the ball was dragged near an edge.
+        params.x = params.x.coerceAtMost((resources.displayMetrics.widthPixels - dp(290)).coerceAtLeast(0))
+        params.y = params.y.coerceAtMost((resources.displayMetrics.heightPixels - dp(430)).coerceAtLeast(0))
+        runCatching { wm.updateViewLayout(root, params) }
         val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(4), dp(6), dp(6)) }
-        root.addView(menu, LinearLayout.LayoutParams(dp(280), WindowManager.LayoutParams.WRAP_CONTENT))
+        val menuScroll = ScrollView(this)
+        menuScroll.addView(menu)
+        root.addView(menuScroll, LinearLayout.LayoutParams(dp(280), dp(360)))
         menu.addView(button(if (LocalMcp.running.value) "Stop MCP" else "Start MCP") {
             runCatching {
                 val service = Intent(this, McpForegroundService::class.java)

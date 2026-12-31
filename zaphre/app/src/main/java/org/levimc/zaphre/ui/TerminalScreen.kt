@@ -101,6 +101,13 @@ fun TerminalScreen(vm: MainViewModel) {
     val mcpRunning by org.levimc.zaphre.mcp.LocalMcp.running.collectAsState()
     var mcpMessage by remember { mutableStateOf("") }
     val mcpError by org.levimc.zaphre.mcp.LocalMcp.error.collectAsState()
+    val mcpLastRequest by org.levimc.zaphre.mcp.LocalMcp.lastRequest.collectAsState()
+    var noTokenMode by remember { mutableStateOf(org.levimc.zaphre.mcp.LocalMcp.noTokenMode(context)) }
+    var confirmNoToken by remember { mutableStateOf(false) }
+    if (confirmNoToken) AlertDialog(onDismissRequest = { confirmNoToken = false }, title = { Text("Allow local clients without token?") },
+        text = { Text("Other apps on this phone can discover the MCP bridge and request tools. Every tool call still needs your approval. Enable only for a trusted client that cannot send an Authorization header.") },
+        confirmButton = { TextButton(onClick = { noTokenMode = true; org.levimc.zaphre.mcp.LocalMcp.setNoTokenMode(context, true); confirmNoToken = false }) { Text("Allow") } },
+        dismissButton = { TextButton(onClick = { confirmNoToken = false }) { Text("Cancel") } })
     var showHelp by remember { mutableStateOf(false) }
 
     var cmdText by rememberSaveable { mutableStateOf("") }
@@ -274,6 +281,7 @@ fun TerminalScreen(vm: MainViewModel) {
                     if (mcpRunning) context.stopService(intent) else androidx.core.content.ContextCompat.startForegroundService(context, intent)
                 }.onFailure { mcpMessage = "MCP start failed: ${it.message}" }
             }) { Text(if (mcpRunning) "Stop MCP" else "Start MCP") }
+            TextButton(onClick = { if (noTokenMode) { noTokenMode = false; org.levimc.zaphre.mcp.LocalMcp.setNoTokenMode(context, false) } else confirmNoToken = true }) { Text(if (noTokenMode) "No-token: ON" else "No-token: OFF") }
             if (mcpRunning) {
                 TextButton(onClick = { clipboard.setText(AnnotatedString(org.levimc.zaphre.mcp.LocalMcp.url)); mcpMessage = "MCP URL copied" }) { Text("Copy URL") }
                 TextButton(onClick = { clipboard.setText(AnnotatedString(org.levimc.zaphre.mcp.LocalMcp.token)); mcpMessage = "Token copied. Paste only into your trusted MCP client." }) { Text("Copy token") }
@@ -281,6 +289,7 @@ fun TerminalScreen(vm: MainViewModel) {
         }
         if (mcpRunning) Text("MCP ON · 127.0.0.1:8788/mcp · approval required", color = ZaphGreen, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
         else Text("MCP OFF · start here before connecting Host / RikkaHub", color = ZaphSubtext, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        if (mcpRunning) Text("Last client: $mcpLastRequest", color = ZaphSubtext, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
         if (mcpError.isNotEmpty()) Text(mcpError, color = ZaphRed, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
         if (mcpMessage.isNotEmpty()) Text(mcpMessage, color = ZaphSubtext, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
 
