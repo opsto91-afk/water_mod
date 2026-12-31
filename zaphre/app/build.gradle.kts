@@ -10,11 +10,11 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        applicationId = "org.levimc.zaphr6"
+        applicationId = "org.levimc.zaphr7"
         minSdk = 28
         targetSdk = 35
-        versionCode = 9
-        versionName = "3.2.2"
+        versionCode = 10
+        versionName = "3.3.0"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -53,7 +53,7 @@ android {
             // Never silently sign releases with a disposable debug key. If no release key is
             // configured, local release output is unsigned and CI refuses to publish it.
             signingConfig = if (!System.getenv("PETA_KEYSTORE_PATH").isNullOrBlank())
-                signingConfigs.getByName("petaStable") else null
+                signingConfigs.getByName("petaStable") else if (System.getenv("PETA_ALLOW_UNSTABLE_SIGNING") == "true") signingConfigs.getByName("debug") else null
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

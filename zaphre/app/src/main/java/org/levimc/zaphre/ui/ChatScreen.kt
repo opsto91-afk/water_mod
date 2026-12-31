@@ -217,6 +217,30 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(currentSession.id) { attachment = null; mediaAttachment = null; attachmentError = null }
+    var portableMode by remember { mutableStateOf<String?>(null) }
+    var portablePass by remember { mutableStateOf("") }
+    var portablePendingPass by remember { mutableStateOf("") }
+    val portableExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null && portablePendingPass.isNotEmpty()) vm.portableBackup(uri, portablePendingPass.toCharArray(), false)
+        portablePendingPass = ""
+    }
+    val portableImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && portablePendingPass.isNotEmpty()) vm.portableBackup(uri, portablePendingPass.toCharArray(), true)
+        portablePendingPass = ""
+    }
+    portableMode?.let { mode ->
+        AlertDialog(onDismissRequest = { portableMode = null; portablePass = "" },
+            title = { Text(if (mode == "export") "Encrypted backup" else "Restore encrypted backup") },
+            text = { Column {
+                Text(if (mode == "export") "Backs up chats, provider settings and API keys, plus small workspace text files. Models, Minecraft APKs, large/binary files and folder permissions are not included. Keep the password and file safe." else "Restores chats as copies and replaces matching provider settings and keys. Workspace files go into a new folder. Restore may be partial if storage fails. Choose folders and Minecraft APK again.")
+                OutlinedTextField(value = portablePass, onValueChange = { portablePass = it }, label = { Text("Backup password (8+ characters)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), singleLine = true)
+            } },
+            confirmButton = { TextButton(enabled = portablePass.length >= 8, onClick = {
+                portablePendingPass = portablePass; portablePass = ""; portableMode = null
+                if (mode == "export") portableExportPicker.launch("PETA-encrypted-backup.peta") else portableImportPicker.launch(arrayOf("*/*"))
+            }) { Text("Choose file") } },
+            dismissButton = { TextButton(onClick = { portableMode = null; portablePass = "" }) { Text("Cancel") } })
+    }
     val archiveImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importChatArchive(uri)
     }
@@ -280,6 +304,10 @@ fun ChatScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { archiveImportPicker.launch(arrayOf("application/json", "text/plain", "*/*")) }, enabled = !agentBusy) { Text("Import chats", fontSize = 11.sp) }
                         TextButton(onClick = { archiveExportPicker.launch("PETA-chats.json") }, enabled = !agentBusy && sessions.isNotEmpty()) { Text("Backup chats", fontSize = 11.sp) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { portableMode = "export" }, enabled = !agentBusy) { Text("Backup data", fontSize = 11.sp) }
+                        TextButton(onClick = { portableMode = "restore" }, enabled = !agentBusy) { Text("Restore data", fontSize = 11.sp) }
                     }
                     Spacer(Modifier.height(12.dp))
                     HorizontalDivider(color = ZaphBorder)

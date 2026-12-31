@@ -3,6 +3,10 @@ name: ZaphRE APK Build
 on:
   workflow_dispatch:
     inputs:
+      unstable_signing:
+        description: "Explicitly allow a one-off debug-signed side-by-side release"
+        type: boolean
+        default: false
       source_bundle:
         description: "Package ZaphRE v3 source and runtime dependencies only"
         type: boolean
@@ -79,11 +83,18 @@ jobs:
           PETA_KEYSTORE_PASSWORD: ${{ secrets.PETA_KEYSTORE_PASSWORD }}
           PETA_KEY_ALIAS: ${{ secrets.PETA_KEY_ALIAS }}
           PETA_KEY_PASSWORD: ${{ secrets.PETA_KEY_PASSWORD }}
+          ALLOW_UNSTABLE: ${{ inputs.unstable_signing }}
         run: |
           set -euo pipefail
           if [ -z "${PETA_KEYSTORE_B64:-}" ] || [ -z "${PETA_KEYSTORE_PASSWORD:-}" ] || [ -z "${PETA_KEY_ALIAS:-}" ] || [ -z "${PETA_KEY_PASSWORD:-}" ]; then
-            echo "::error::Stable signing secrets are missing. Refusing to publish an APK signed with a throwaway key."
-            exit 1
+            if [ "${ALLOW_UNSTABLE:-false}" != "true" ]; then
+              echo "::error::Stable signing secrets are missing; one-off debug signing requires explicit opt-in."
+              exit 1
+            fi
+            echo "::warning::User opted in to a temporary debug signature. Future in-place updates are not guaranteed."
+            echo "PETA_ALLOW_UNSTABLE_SIGNING=true" >> "$GITHUB_ENV"
+            echo "PETA_SIGNING_MODE=temporary debug key" >> "$GITHUB_ENV"
+            exit 0
           fi
           echo "PETA_SIGNING_MODE=stable configured key" >> "$GITHUB_ENV"
           printf '%s' "$PETA_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/peta-release.jks"
@@ -155,7 +166,7 @@ jobs:
             gh release create "$TAG" "$APK" zaphre/dist/PETA-V93-source.zip \
               --target "$GITHUB_SHA" \
               --title "PETA V93 build ${GITHUB_SHA:0:8}" \
-              --notes "Arm64 side-by-side build. Signing: ${PETA_SIGNING_MODE}. Future in-place updates require preserving the same package ID and signing key. Separate package; automatic v3 private-data migration is not available. Job recovery and media/provider support have platform limits."
+              --notes "Arm64 side-by-side build. Signing: ${PETA_SIGNING_MODE}. Temporary debug signing does not enable future in-place updates. Stable updates require the same package ID and signing key. Separate package; automatic v3 private-data migration is not available. Job recovery and media/provider support have platform limits."
           fi
 
   v3-source-bundle:

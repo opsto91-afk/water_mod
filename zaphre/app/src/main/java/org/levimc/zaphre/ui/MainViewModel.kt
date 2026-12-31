@@ -903,6 +903,25 @@ class MainViewModel private constructor(application: Application, private val se
         }
     }
 
+    fun portableBackup(uri: Uri, password: CharArray, restore: Boolean) {
+        if (_agentBusy.value) { password.fill('\u0000'); notify("Stop the active response first"); return }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val result = if (restore) org.levimc.zaphre.ai.PortableBackup.restore(appCtx, uri, password)
+                    else org.levimc.zaphre.ai.PortableBackup.export(appCtx, uri, password)
+                if (restore) {
+                    _sessions.value = ChatHistoryStore.listSessions(appCtx)
+                    _aiSettings.value = AiSettingsStore.load(appCtx)
+                    _customProfiles.value = AiSettingsStore.profiles(appCtx)
+                    refreshFiles()
+                }
+                notify(result)
+            } catch (e: Exception) {
+                notify("Backup/restore failed: ${e.message}. Restore may be partial; original backup was not changed.")
+            } finally { password.fill('\u0000') }
+        }
+    }
+
     fun importChatArchive(uri: Uri) {
         if (_agentBusy.value) { notify("Stop the active response before importing chats"); return }
         viewModelScope.launch(Dispatchers.IO) {
