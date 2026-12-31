@@ -44,6 +44,15 @@ class AgentForegroundService : Service() {
         stopSelf(startId)
     }
     companion object {
+        fun notifyCompleted(context: android.content.Context) {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel("peta_agent_done", "Completed AI jobs", NotificationManager.IMPORTANCE_DEFAULT))
+            val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val note = NotificationCompat.Builder(context, "peta_agent_done").setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("PETA: AI response ready").setContentText("Tap to open your chat")
+                .setContentIntent(open).setAutoCancel(true).build()
+            runCatching { nm.notify(71294, note) }
+        }
         private const val CHANNEL = "peta_agent_jobs"
         private const val NOTIFICATION = 71293
     }

@@ -200,7 +200,7 @@ fun FilesScreen(
             }
         }
 
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onPickBackupFolder) { Text("Choose backup folder") }
             TextButton(onClick = { vm.clearBackupFolder() }) { Text("Clear selection") }
             TextButton(onClick = { selectedFolderMode = true }) { Text("Browse") }

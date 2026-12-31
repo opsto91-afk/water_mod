@@ -12,6 +12,7 @@ import org.levimc.zaphre.ai.WebSearch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -116,8 +117,10 @@ fun AiSettingsScreen(vm: MainViewModel) {
     var autoSwitchKeys by remember { mutableStateOf(saved.autoSwitchKeys) }
     var askSwitchKeys by remember { mutableStateOf(saved.askSwitchKeys) }
     var model by remember { mutableStateOf(saved.model) }
+    var modelSearch by remember { mutableStateOf("") }
     var toolMode by remember { mutableStateOf(saved.toolCallMode) }
     var maxSteps by remember { mutableIntStateOf(saved.maxAgentSteps) }
+    var maxStepsInput by remember { mutableStateOf(saved.maxAgentSteps.toString()) }
     var temperature by remember { mutableFloatStateOf(saved.temperature) }
     var autoStopLoop by remember { mutableStateOf(saved.autoStopMcAfterLoop) }
     var customPrompt by remember { mutableStateOf(saved.customPrompt) }
@@ -141,6 +144,7 @@ fun AiSettingsScreen(vm: MainViewModel) {
         model = saved.model
         toolMode = saved.toolCallMode
         maxSteps = saved.maxAgentSteps
+        maxStepsInput = saved.maxAgentSteps.toString()
         temperature = saved.temperature
         autoStopLoop = saved.autoStopMcAfterLoop
         customPrompt = saved.customPrompt
@@ -196,7 +200,7 @@ fun AiSettingsScreen(vm: MainViewModel) {
             Surface(shape = RoundedCornerShape(14.dp), color = ZaphSurface) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("GitHub integration", color = ZaphText, fontWeight = FontWeight.Bold)
-                    Text("Off by default. AI can propose creating or updating text files on the configured branch; every commit needs approval and updates require the current Git SHA.", color = ZaphSubtext, fontSize = 11.sp)
+                    Text("Create a token-only preset by enabling GitHub and saving a credential. AI can list accessible repositories and propose text-file changes; each commit requires approval. Default target below is optional.", color = ZaphSubtext, fontSize = 11.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Enable GitHub tool", modifier = Modifier.weight(1f), color = ZaphText)
                         Switch(checked = ghEnabled, onCheckedChange = { value ->
@@ -204,9 +208,9 @@ fun AiSettingsScreen(vm: MainViewModel) {
                             if (!value) runCatching { GitHubIntegration.save(context, false, ghOwner, ghRepo, ghBranch, "") }.onFailure { ghStatus = "Could not disable: ${it.message}" }
                         })
                     }
-                    OutlinedTextField(value = ghOwner, onValueChange = { ghOwner = it }, label = { Text("Owner") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = ghRepo, onValueChange = { ghRepo = it }, label = { Text("Repository") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = ghBranch, onValueChange = { ghBranch = it }, label = { Text("Branch") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = ghOwner, onValueChange = { ghOwner = it }, label = { Text("Default owner (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = ghRepo, onValueChange = { ghRepo = it }, label = { Text("Default repository (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = ghBranch, onValueChange = { ghBranch = it }, label = { Text("Default branch (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = ghToken, onValueChange = { ghToken = it }, label = { Text("GitHub credential (leave blank to keep saved)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedButton(onClick = {
                         runCatching { GitHubIntegration.save(context, ghEnabled, ghOwner, ghRepo, ghBranch, ghToken) }
@@ -383,24 +387,19 @@ fun AiSettingsScreen(vm: MainViewModel) {
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // Suggested + Live-Fetched Model Chips
-                    val chips = (fetchedModels + saved.preset.suggestedModels).distinct()
-                    if (chips.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            chips.take(40).forEach { m ->
-                                FilterChip(
-                                    selected = model == m,
-                                    onClick = {
-                                        model = m
-                                        vm.quickPickModel(m)
-                                    },
-                                    label = { Text(m, fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
-                                )
+                    val choices = (fetchedModels + saved.preset.suggestedModels).distinct()
+                    if (choices.isNotEmpty()) {
+                        OutlinedTextField(
+                            value = modelSearch, onValueChange = { modelSearch = it },
+                            label = { Text("Search models") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("${fetchedModels.size} returned by API. Listed models may still require access or quota.", color = ZaphSubtext, fontSize = 11.sp)
+                        Column(Modifier.fillMaxWidth().height(180.dp).verticalScroll(rememberScrollState())) {
+                            choices.filter { it.contains(modelSearch, ignoreCase = true) }.forEach { m ->
+                                TextButton(onClick = { model = m }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (model == m) "✓ $m" else m, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                }
                             }
                         }
                     }
@@ -467,11 +466,18 @@ fun AiSettingsScreen(vm: MainViewModel) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("RE Agent Loop Behavior", color = ZaphText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 
-                    Text("Max Autonomous Tool Steps per Prompt: $maxSteps", color = ZaphSubtext, fontSize = 12.sp)
-                    Slider(
-                        value = maxSteps.toFloat(),
-                        onValueChange = { maxSteps = it.toInt() },
-                        valueRange = 5f..60f
+                    OutlinedTextField(
+                        value = maxStepsInput,
+                        onValueChange = { value ->
+                            if (value.length <= 3 && value.all { it.isDigit() }) {
+                                maxStepsInput = value
+                                value.toIntOrNull()?.let { maxSteps = it.coerceIn(3, 600) }
+                            }
+                        },
+                        label = { Text("Max tool steps (3–600)") },
+                        supportingText = { Text("Saved value: $maxSteps; more steps can increase usage and runtime.") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
 
                     Row(

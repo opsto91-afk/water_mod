@@ -303,14 +303,15 @@ object ShellExecutor {
         val ws = ZaphkielConfig.getWorkspaceDir(context).absolutePath
         val port = getTermuxUrl(context).substringAfterLast(':').toIntOrNull() ?: 8765
         return """
+command -v python3 >/dev/null 2>&1 || pkg install -y python || exit 1
 cat > ~/zaphre_bridge.py << 'PY'
-import http.server, json, os, subprocess
+import http.server, json, os, subprocess, hmac
 TOKEN = "$token"
 DEFAULT_CWD = "$ws"
 
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
-    def _auth(self): return self.headers.get("X-ZaphRE-Token") == TOKEN
+    def _auth(self): return hmac.compare_digest(self.headers.get("X-ZaphRE-Token", ""), TOKEN)
     def _send(self, code, obj):
         b = json.dumps(obj).encode()
         self.send_response(code)
@@ -323,8 +324,12 @@ class H(http.server.BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "service": "zaphre-termux"})
     def do_POST(self):
         if not self._auth(): return self._send(403, {"error": "forbidden"})
-        n = int(self.headers.get("Content-Length", "0"))
-        req = json.loads(self.rfile.read(n).decode())
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if n <= 0 or n > 100000: return self._send(400, {"error": "invalid request length"})
+            req = json.loads(self.rfile.read(n).decode())
+        except (ValueError, UnicodeDecodeError):
+            return self._send(400, {"error": "invalid JSON"})
         cwd = req.get("cwd") or DEFAULT_CWD
         if not os.path.isdir(cwd): cwd = os.path.expanduser("~")
         env = os.environ.copy()
@@ -334,7 +339,10 @@ class H(http.server.BaseHTTPRequestHandler):
                                capture_output=True, text=True, timeout=int(req.get("timeout", 30)))
             self._send(200, {"exit_code": r.returncode, "stdout": r.stdout[-64000:], "stderr": r.stderr[-32000:], "timed_out": False})
         except subprocess.TimeoutExpired as e:
-            self._send(200, {"exit_code": 124, "stdout": (e.stdout or "")[-32000:], "stderr": (e.stderr or "")[-16000:], "timed_out": True})
+            def as_text(v): return v.decode("utf-8", "replace") if isinstance(v, bytes) else (v or "")
+            self._send(200, {"exit_code": 124, "stdout": as_text(e.stdout)[-32000:], "stderr": as_text(e.stderr)[-16000:], "timed_out": True})
+        except Exception as e:
+            self._send(500, {"error": type(e).__name__})
 
 print("ZaphRE Termux Bridge listening on 127.0.0.1:$port (workspace: $ws)")
 http.server.ThreadingHTTPServer(("127.0.0.1", $port), H).serve_forever()

@@ -61,7 +61,7 @@ object LegacySettingsImport {
         val active = strings["active_provider"]
         if (!prefs.contains("active_provider") && BUILTIN_PROVIDERS.any { it.id == active }) edit.putString("active_provider", active)
         if (!prefs.contains("custom_prompt")) strings["custom_prompt"]?.let { edit.putString("custom_prompt", it) }
-        if (!prefs.contains("max_steps")) values["max_steps"]?.toIntOrNull()?.let { edit.putInt("max_steps", it.coerceIn(3, 80)) }
+        if (!prefs.contains("max_steps")) values["max_steps"]?.toIntOrNull()?.let { edit.putInt("max_steps", it.coerceIn(3, 600)) }
         if (!prefs.contains("temperature")) values["temperature"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.let { edit.putFloat("temperature", it.coerceIn(0f, 1.5f)) }
         if (!prefs.contains("auto_stop_after_loop")) values["auto_stop_after_loop"]?.let { if (it == "true" || it == "false") edit.putBoolean("auto_stop_after_loop", it == "true") }
         if (!edit.commit()) throw IOException("Could not save imported settings")

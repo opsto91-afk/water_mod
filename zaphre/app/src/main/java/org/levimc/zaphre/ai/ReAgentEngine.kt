@@ -163,7 +163,9 @@ object ReAgentEngine {
                     val executionCall = tc.copy(args = org.json.JSONObject(tc.args.toString()))
                     if (tc.name == "github_create_file" || tc.name == "github_update_file") {
                         val cfg = GitHubIntegration.config(appCtx)
-                        executionCall.args.put("_approved_owner", cfg.owner).put("_approved_repo", cfg.repo).put("_approved_branch", cfg.branch)
+                        executionCall.args.put("_approved_owner", executionCall.args.optString("owner").ifBlank { cfg.owner })
+                            .put("_approved_repo", executionCall.args.optString("repo").ifBlank { cfg.repo })
+                            .put("_approved_branch", executionCall.args.optString("branch").ifBlank { cfg.branch })
                     }
                     if (tc.name == "selected_create") executionCall.args.put("_approved_tree", org.levimc.zaphre.files.BackupFolder.selected(appCtx)?.toString() ?: "")
                     if (tc.name == "selected_modify") executionCall.args.put("_approved_tree", org.levimc.zaphre.files.BackupFolder.selected(appCtx)?.toString() ?: "")

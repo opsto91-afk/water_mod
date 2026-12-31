@@ -4,6 +4,7 @@
 
     <!-- Network access for online AI APIs (Gemini, Claude, OpenAI, OpenRouter, etc.) & Local AI / Termux bridge -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Foreground background service for isolated Minecraft + Zaphkiel RE worker -->
@@ -58,6 +59,7 @@
             </intent-filter>
         </activity>
 
+        <service android:name=".mcp.McpOverlayService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="false" />
         <service android:name=".mcp.McpForegroundService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="false" />
 
         <service

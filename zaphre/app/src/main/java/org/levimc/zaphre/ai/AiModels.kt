@@ -243,7 +243,7 @@ object AiSettingsStore {
             askSwitchKeys = p.getBoolean("ask_switch_$pid", false),
             model = model.trim(),
             toolCallMode = tcMode,
-            maxAgentSteps = p.getInt("max_steps", 25).coerceIn(3, 80),
+            maxAgentSteps = p.getInt("max_steps", 25).coerceIn(3, 600),
             temperature = p.getFloat("temperature", 0.2f).coerceIn(0f, 1.5f),
             autoStopMcAfterLoop = p.getBoolean("auto_stop_after_loop", true),
             customPrompt = p.getString("custom_prompt", "") ?: ""
@@ -262,7 +262,7 @@ object AiSettingsStore {
             .putBoolean("ask_switch_$pid", s.askSwitchKeys)
             .putString("model_$pid", s.model.trim())
             .putString("tool_mode_$pid", s.toolCallMode.name)
-            .putInt("max_steps", s.maxAgentSteps.coerceIn(3, 80))
+            .putInt("max_steps", s.maxAgentSteps.coerceIn(3, 600))
             .putFloat("temperature", s.temperature.coerceIn(0f, 1.5f))
             .putBoolean("auto_stop_after_loop", s.autoStopMcAfterLoop)
             .putString("custom_prompt", s.customPrompt)

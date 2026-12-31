@@ -40,6 +40,9 @@ object LocalMcp {
         override fun serve(session: IHTTPSession): Response {
             fun text(code: Response.Status, body: String) = newFixedLengthResponse(code, "application/json", body).apply {
                 addHeader("Cache-Control", "no-store")
+                // A rejected request can still have an unread body. Never reuse that socket:
+                // otherwise its JSON body is parsed as the next HTTP request line.
+                addHeader("Connection", "close")
             }
             if (session.uri != "/mcp") return text(Response.Status.NOT_FOUND, "{}")
             val auth = session.headers["authorization"] ?: ""
@@ -56,9 +59,14 @@ object LocalMcp {
                 require(read == bytes.size) { "Incomplete request" }
                 val request = JSONObject(String(bytes, Charsets.UTF_8))
                 val method = request.optString("method")
-                if (!request.has("id")) return newFixedLengthResponse(Response.Status.ACCEPTED, "application/json", "")
+                if (!request.has("id")) return text(Response.Status.ACCEPTED, "")
                 val id = request.get("id")
                 val result = when (method) {
+                    "server/discover" -> JSONObject().put("resultType", "complete")
+                        .put("supportedVersions", JSONArray().put("2026-07-28").put("2025-06-18").put("2025-03-26").put("2024-11-05"))
+                        .put("capabilities", JSONObject().put("tools", JSONObject()))
+                        .put("_meta", JSONObject().put("io.modelcontextprotocol/serverInfo", JSONObject().put("name", "PETA local bridge").put("version", "1.0")))
+                        .put("ttlMs", 0).put("cacheScope", "private")
                     "initialize" -> JSONObject().put("protocolVersion", request.optJSONObject("params")?.optString("protocolVersion")?.takeIf { it in setOf("2024-11-05", "2025-03-26", "2025-06-18") } ?: "2025-03-26").put("capabilities", JSONObject().put("tools", JSONObject()))
                         .put("serverInfo", JSONObject().put("name", "PETA local bridge").put("version", "1.0"))
                     "ping" -> JSONObject()
@@ -88,6 +96,10 @@ object LocalMcp {
                         JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", output))).put("isError", !allowed || !running.value || output.startsWith("ERROR"))
                     }
                     else -> throw IllegalArgumentException("Unsupported method")
+                }
+                if (request.optJSONObject("params")?.optJSONObject("_meta")?.optString("io.modelcontextprotocol/protocolVersion") == "2026-07-28") {
+                    result.put("resultType", "complete")
+                    if (!result.has("_meta")) result.put("_meta", JSONObject().put("io.modelcontextprotocol/serverInfo", JSONObject().put("name", "PETA local bridge").put("version", "1.0")))
                 }
                 text(Response.Status.OK, JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", result).toString())
             } catch (e: Exception) {

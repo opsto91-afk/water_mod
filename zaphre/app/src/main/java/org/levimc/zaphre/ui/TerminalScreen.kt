@@ -86,6 +86,7 @@ private val QUICK_CMDS = listOf(
     "zaphkiel_out" to "head -n 80 zaphkiel_out.txt",
     "pseudo-C" to "head -n 80 zaphkiel_out.c",
     "count dumps" to "wc -l *.txt *.c 2>/dev/null",
+    "tool check" to "for x in sh python3 git curl tar unzip clang rg; do command -v \$x || echo \$x:missing; done",
     "grep RTTI" to "grep -i 'Block' rtti_dump.txt | head -n 40"
 )
 
@@ -246,6 +247,20 @@ fun TerminalScreen(vm: MainViewModel) {
         HorizontalDivider(color = ZaphBorder.copy(alpha = 0.6f))
 
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = {
+                runCatching {
+                    if (!android.provider.Settings.canDrawOverlays(context)) {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}")))
+                        mcpMessage = "Allow display over other apps, return here and tap Floating ball again."
+                    } else androidx.core.content.ContextCompat.startForegroundService(context, android.content.Intent(context, org.levimc.zaphre.mcp.McpOverlayService::class.java))
+                }.onFailure { mcpMessage = "Floating ball failed: ${it.message}" }
+            }) { Text("Floating ball") }
+            TextButton(onClick = {
+                runCatching { org.levimc.zaphre.ai.Diagnostics.share(context) }
+                    .onSuccess { if (!it) mcpMessage = "No crash log recorded yet" }
+                    .onFailure { mcpMessage = "Cannot share log: ${it.message}" }
+            }) { Text("Share crash log") }
+            TextButton(onClick = { org.levimc.zaphre.ai.Diagnostics.clear(context); mcpMessage = "Crash log cleared" }) { Text("Clear log") }
             TextButton(onClick = { showHelp = true }) { Text("CMD Help") }
             TextButton(onClick = { clipboard.setText(AnnotatedString(org.levimc.zaphre.mcp.CommandBridge.help())) }) { Text("Copy prompt") }
             TextButton(enabled = history.isNotEmpty(), onClick = {

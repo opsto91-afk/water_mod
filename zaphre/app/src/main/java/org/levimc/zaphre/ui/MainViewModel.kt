@@ -475,6 +475,7 @@ class MainViewModel private constructor(application: Application, private val se
                 ChatHistoryStore.saveSession(appCtx, completed)
                 org.levimc.zaphre.ai.AgentCheckpoint.clear(appCtx)
                 backupChat(completed)
+                org.levimc.zaphre.ai.AgentForegroundService.notifyCompleted(appCtx)
                 _sessions.value = ChatHistoryStore.listSessions(appCtx)
                 reloadZaphkielEditors()
                 refreshFiles()
